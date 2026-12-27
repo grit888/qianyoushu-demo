@@ -81,6 +81,8 @@
         if(!kind)throw Error('收支只接受收入/支出或income/expense；退款、转账和其他状态请先核对。');
         const id='CSV-'+await hash(JSON.stringify(sourceId?[source,'id',sourceId]:[source,'file',fileId,i]));
         const record={id,date:d.date,merchant,category,cents,kind,source:{name:source,id:sourceId,row:line,occurredAt:d.occurredAt}};
+        const partial=parsed.partialRefunds?.get(line);
+        if(partial)Object.assign(record.source,partial);
         const previous=byId.get(id);
         if(previous&&!same(previous,record)){errors.push({row:line,code:'conflict',message:'来源编号已对应不同的日期、商户、金额、收支或转账性质，未覆盖旧记录。'});continue;}
         const match=previous?null:seen.find(old=>similar(old,record));

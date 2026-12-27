@@ -40,7 +40,14 @@
       if (link.dataset.route === route.page) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
-    if (route.page === 'workspace') root.switchView(route.view);
+    if (route.page === 'workspace') {
+      root.switchView(route.view);
+      const button=document.querySelectorAll('.sidebar .side-btn.active')[0];
+      const menu=button?.parentElement;
+      if(menu&&menu.scrollWidth>menu.clientWidth){
+        menu.scrollLeft=button.offsetLeft-(menu.clientWidth-button.offsetWidth)/2;
+      }
+    }else root.QYSMonthlyCloseUI?.cancel();
     if (route.view === 'data') {
       for (const [section, panel] of Object.entries(dataPanels)) {
         const selected = section === route.section;
@@ -79,4 +86,3 @@
   root.addEventListener('hashchange', apply);
   apply();
 })(globalThis);
-

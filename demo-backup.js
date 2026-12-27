@@ -15,14 +15,30 @@
     return JSON.parse(JSON.stringify(task));
   }
   function normalize(payload){
-    keys(payload,['demo','task','feedback','recurring','budgets','transferPurposes','importReviews','monthlyClose']);
+    keys(payload,['demo','task','feedback','recurring','budgets','transferPurposes','importReviews','monthlyClose','monthlyCloses']);
     const demo=payload.demo;
     keys(demo,['data','subs','audit','daily','serial']);
     root.QYSDemoCore.validateState(demo);
-    for(const row of demo.data){keys(row,['id','date','merchant','category','cents','kind','source']);if(row.source)keys(row.source,['name','id','row','occurredAt']);}
+    for(const row of demo.data){keys(row,['id','date','merchant','category','cents','kind','source']);
+      if(!row.source)continue;
+      keys(row.source,['name','id','row','occurredAt','refundCents','refundMonth']);
+      const {refundCents,refundMonth}=row.source;
+      if(refundCents!==undefined||refundMonth!==undefined){
+        if(row.kind!=='expense'||row.category==='转账'||!Number.isSafeInteger(refundCents)||refundCents<1||refundCents>100000000000
+          ||!Number.isSafeInteger(row.cents+refundCents)||typeof refundMonth!=='string'
+          ||(refundMonth!==''&&(!/^(?:19|20|21)\d{2}-(?:0[1-9]|1[0-2])$/.test(refundMonth)||refundMonth<row.date.slice(0,7))))invalid();
+      }
+    }
     for(const sub of demo.subs)keys(sub,['name','cents','active']);
     for(const row of demo.audit)keys(row,['time','text']);
-    keys(payload.feedback,['0','1','2']);
+    if(!payload.feedback||typeof payload.feedback!=='object'||Array.isArray(payload.feedback))invalid();
+    const imported=new Set(demo.data.filter(row=>row.source).map(row=>row.id));
+    for(const key of Object.keys(payload.feedback)){
+      if(['0','1','2'].includes(key))continue;
+      const [kind,...refs]=key.split(':');
+      if(!['near','rise'].includes(kind)||refs.length!==(kind==='near'?2:3)||new Set(refs).size!==refs.length
+        ||!refs.every(id=>imported.has(id)))invalid();
+    }
     if(Object.values(payload.feedback).some(v=>!['needs_review','false_positive'].includes(v)))invalid();
     const result={demo:JSON.parse(JSON.stringify(demo)),task:taskValue(payload.task,demo),feedback:{...payload.feedback}};
     if(payload.recurring!==undefined){
@@ -46,21 +62,47 @@
     }
     if(payload.transferPurposes!==undefined)result.transferPurposes=root.QYSTransferPurpose.normalize(demo.data,payload.transferPurposes);
     if(payload.importReviews!==undefined)result.importReviews=root.QYSImportReview.normalize({...result,importReviews:payload.importReviews});
-    if(payload.monthlyClose!==undefined){
-      const m=payload.monthlyClose;
-      if(!m||typeof m.scope!=='string'||!m.scope.trim()||m.scope.length>100||typeof m.month!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(m.month)||![m.openingCents,m.actualCents].every(v=>v===null||v===undefined||Number.isSafeInteger(v)&&v>=0))invalid();
-      result.monthlyClose={scope:m.scope,month:m.month,openingCents:m.openingCents??null,actualCents:m.actualCents??null};
+    function closeEntry(m){
+      keys(m,['scope','month','openingCents','actualCents']);
+      if(typeof m.scope!=='string'||!m.scope.trim()||m.scope.length>100||typeof m.month!=='string'
+        ||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(m.month)
+        ||![m.openingCents,m.actualCents].every(v=>v==null||Number.isSafeInteger(v)&&v>=0))invalid();
+      return {scope:m.scope,month:m.month,openingCents:m.openingCents??null,actualCents:m.actualCents??null};
+    }
+    if(payload.monthlyClose!==undefined)result.monthlyClose=closeEntry(payload.monthlyClose);
+    if(payload.monthlyCloses!==undefined){
+      if(payload.monthlyClose!==undefined||!Array.isArray(payload.monthlyCloses)||payload.monthlyCloses.length>2400)invalid();
+      const seen=new Set();
+      result.monthlyCloses=payload.monthlyCloses.map(item=>{
+        const entry=closeEntry(item),key=entry.month+'\0'+entry.scope;
+        if(seen.has(key))invalid();
+        seen.add(key);
+        return entry;
+      });
     }
     return result;
   }
-  function documentFor(payload){return {format:'qianyoushu-demo',version:payload.monthlyClose!==undefined?7:payload.importReviews!==undefined?6:payload.transferPurposes!==undefined?5:payload.budgets!==undefined?4:payload.recurring!==undefined?3:payload.demo.data.some(r=>r.id.startsWith('CSV-'))?2:1,exportedAt:new Date().toISOString(),payload:normalize(payload)};}
-  function encode(doc){const text=JSON.stringify(doc,null,2);if(new TextEncoder().encode(text).length>MAX_BYTES)throw Error('备份超过 2 MB，请减少操作记录后重试。');return text;}
+  function requiresV8(payload){
+    return payload.monthlyCloses!==undefined||payload.demo.data.some(r=>r.source?.refundCents!==undefined)
+      ||Object.keys(payload.feedback).some(key=>key.includes(':'));
+  }
+  function documentFor(payload){return {format:'qianyoushu-demo',version:requiresV8(payload)?8:payload.monthlyClose!==undefined?7:payload.importReviews!==undefined?6:payload.transferPurposes!==undefined?5:payload.budgets!==undefined?4:payload.recurring!==undefined?3:payload.demo.data.some(r=>r.id.startsWith('CSV-'))?2:1,exportedAt:new Date().toISOString(),payload:normalize(payload)};}
+  function encode(doc){
+    const text=JSON.stringify(doc);
+    if(new TextEncoder().encode(text).length>MAX_BYTES)throw Error('追加后本机账本将超过 2 MB。请减少勾选记录或先备份并整理现有数据。');
+    return text;
+  }
+  function preflight(payload){
+    if(payload.demo.data.length>10000)throw Error('账本最多保留 10000 笔记录，当前选择超出 '+(payload.demo.data.length-10000)+' 笔。请减少勾选记录。');
+    return new TextEncoder().encode(encode(documentFor(payload))).length;
+  }
   function parseDocument(text,internal=false){
     if(typeof text!=='string'||text.length>MAX_BYTES||new TextEncoder().encode(text).length>MAX_BYTES)throw Error('文件超过 2 MB，未读取或修改本机数据。');
     let doc;try{doc=JSON.parse(text)}catch{invalid()}
     keys(doc,['format','version','exportedAt','payload']);
-    if(doc.format!=='qianyoushu-demo'||![1,2,3,4,5,6,7].includes(doc.version)||typeof doc.exportedAt!=='string'||!Number.isFinite(Date.parse(doc.exportedAt)))invalid();
+    if(doc.format!=='qianyoushu-demo'||![1,2,3,4,5,6,7,8].includes(doc.version)||typeof doc.exportedAt!=='string'||!Number.isFinite(Date.parse(doc.exportedAt)))invalid();
     let payload;try{payload=normalize(doc.payload)}catch{invalid()}
+    if(doc.version<8&&requiresV8(payload))invalid();
     if(doc.version<7&&payload.monthlyClose!==undefined)invalid();
     if(doc.version<6&&payload.importReviews!==undefined)invalid();
     if(doc.version<5&&payload.transferPurposes!==undefined)invalid();
@@ -73,12 +115,13 @@
   function exportText(payload){
     // Construct an allowlist instead of serializing the app, browser storage or session.
     const demo=payload.demo;
-    const clean={demo:{data:demo.data.map(r=>({...pick(r,['id','date','merchant','category','cents','kind']),...(r.source?{source:pick(r.source,['name','id','row','occurredAt'])}:{})})),subs:demo.subs.map(r=>pick(r,['name','cents','active'])),audit:demo.audit.map(r=>pick(r,['time','text'])),daily:demo.daily,serial:demo.serial},task:payload.task?.status==='completed'?payload.task:null,feedback:payload.feedback};
+    const clean={demo:{data:demo.data.map(r=>({...pick(r,['id','date','merchant','category','cents','kind']),...(r.source?{source:pick(r.source,['name','id','row','occurredAt','refundCents','refundMonth'])}:{})})),subs:demo.subs.map(r=>pick(r,['name','cents','active'])),audit:demo.audit.map(r=>pick(r,['time','text'])),daily:demo.daily,serial:demo.serial},task:payload.task?.status==='completed'?payload.task:null,feedback:payload.feedback};
     if(payload.recurring!==undefined)clean.recurring=payload.recurring;
     if(payload.budgets!==undefined)clean.budgets=payload.budgets;
     if(payload.transferPurposes!==undefined)clean.transferPurposes=payload.transferPurposes;
     if(payload.importReviews!==undefined)clean.importReviews=payload.importReviews;
     if(payload.monthlyClose!==undefined)clean.monthlyClose=payload.monthlyClose;
+    if(payload.monthlyCloses!==undefined)clean.monthlyCloses=payload.monthlyCloses;
     return encode(documentFor(clean));
   }
   function load(storage){
@@ -102,7 +145,7 @@
   }
   function summary(payload){
     const rows=payload.demo.data,dates=rows.map(r=>r.date).sort();
-    return {plans:payload.recurring?.length||0,budgets:payload.budgets?.length||0,transferPurposes:payload.transferPurposes?.length||0,importReviews:payload.importReviews?.filter(item=>item.state==='pending').length||0,monthlyClose:payload.monthlyClose?.month||null,rows:rows.length,income:rows.filter(r=>r.kind==='income').reduce((s,r)=>s+r.cents,0),expense:rows.filter(r=>r.kind==='expense').reduce((s,r)=>s+r.cents,0),earned:rows.filter(r=>r.kind==='income'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),consumption:rows.filter(r=>r.kind==='expense'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),transferIn:rows.filter(r=>r.kind==='income'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),transferOut:rows.filter(r=>r.kind==='expense'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),subscriptions:payload.demo.subs.length,active:payload.demo.subs.filter(r=>r.active).length,feedback:Object.keys(payload.feedback).length,tasks:payload.task?.status==='completed'?1:0,audit:payload.demo.audit.length,start:dates[0]||'无',end:dates.at(-1)||'无'};
+    return {plans:payload.recurring?.length||0,budgets:payload.budgets?.length||0,transferPurposes:payload.transferPurposes?.length||0,importReviews:payload.importReviews?.filter(item=>item.state==='pending').length||0,monthlyClose:payload.monthlyCloses?.[0]?.month||payload.monthlyClose?.month||null,closeCount:payload.monthlyCloses?.length??(payload.monthlyClose?1:0),rows:rows.length,income:rows.filter(r=>r.kind==='income').reduce((s,r)=>s+r.cents,0),expense:rows.filter(r=>r.kind==='expense').reduce((s,r)=>s+r.cents,0),earned:rows.filter(r=>r.kind==='income'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),consumption:rows.filter(r=>r.kind==='expense'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),transferIn:rows.filter(r=>r.kind==='income'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),transferOut:rows.filter(r=>r.kind==='expense'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),subscriptions:payload.demo.subs.length,active:payload.demo.subs.filter(r=>r.active).length,feedback:Object.keys(payload.feedback).length,tasks:payload.task?.status==='completed'?1:0,audit:payload.demo.audit.length,start:dates[0]||'无',end:dates.at(-1)||'无'};
   }
   function compareRecords(current, incoming) {
     const remaining = new Map(current.map(row => [row.id, row]));
@@ -115,11 +158,10 @@
       }
       remaining.delete(row.id);
       const sameEntry = ['date','merchant','category','cents','kind'].every(key => old[key] === row[key]);
-      const sameSource = ['name','id','row','occurredAt'].every(key => old.source?.[key] === row.source?.[key]);
+      const sameSource = ['name','id','row','occurredAt','refundCents','refundMonth'].every(key => old.source?.[key] === row.source?.[key]);
       if (!sameEntry || !sameSource) changed++;
     }
     return {added, removed:remaining.size, changed};
   }
-  root.QYSBackup=Object.freeze({KEY,MAX_BYTES,exportText,parse:text=>parseDocument(text),load,commit,summary,normalize,compareRecords});
+  root.QYSBackup=Object.freeze({KEY,MAX_BYTES,preflight,exportText,parse:text=>parseDocument(text),load,commit,summary,normalize,compareRecords});
 })(globalThis);
-

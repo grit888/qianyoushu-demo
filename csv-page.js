@@ -72,6 +72,12 @@
     }
   };
   $('csv-encoding').onchange=loadMapping;$('csv-delimiter').onchange=loadMapping;$('csv-source').oninput=invalidate;
+  function withImport(snapshot,records,queued){
+    snapshot.demo.data.push(...records);
+    if(queued.length)snapshot.importReviews=[...(snapshot.importReviews||[]),...queued];
+    snapshot.demo.audit.unshift({time:selection.time,text:'本机账单导入 '+records.length+' 笔，待核对 '+queued.length+' 笔 · '+selection.plan.source});
+    return snapshot;
+  }
   function updateSummary(){
     if(!selection)return;
     const items=selection.plan.rows.filter(item=>selection.selected.has(item.record.id)&&item.status!=='duplicate');
@@ -82,7 +88,18 @@
       $('csv-totals').textContent += ' · 新增待核对 '+selection.plan.reviewRows.length+' 笔 · 已记录待核对或已处理 '+selection.plan.knownReviews+' 笔';
     }
     $('csv-confirm').textContent = selection.plan.reviewRows.length ? '确认入账并保存待核对' : '确认追加到本机账本';
-    $('csv-confirm').disabled=!$('csv-ack').checked||(!items.length&&!selection.plan.reviewRows.length)||Boolean(selection.plan.errors.length);
+    selection.blocked=false;
+    if(!selection.plan.errors.length&&(items.length||selection.plan.reviewRows.length)){
+      try{
+        const next=withImport(app.capture(),items.map(item=>item.record),selection.plan.reviewRows);
+        const bytes=root.QYSBackup.preflight(next);
+        $('csv-totals').textContent+=' · 追加后约 '+Math.ceil(bytes/1024)+' KB / 2048 KB';
+      }catch(error){
+        selection.blocked=true;
+        $('csv-totals').textContent+=' · 无法提交。'+error.message;
+      }
+    }
+    $('csv-confirm').disabled=selection.blocked||!$('csv-ack').checked||(!items.length&&!selection.plan.reviewRows.length)||Boolean(selection.plan.errors.length);
   }
   function renderPage(){
     const {plan}=selection,node=$('csv-rows');node.replaceChildren();
@@ -102,30 +119,27 @@
       const snapshot=app.capture();
       const plan=await csv.preview({...input,source:$('csv-source').value,existing:snapshot.demo.data,reviews:snapshot.importReviews});
       if(ticket!==generation)return;if(signature!==app.signature()){status('预览期间本机数据变化，请重新生成预览。');return;}
-      selection={plan,signature,selected:new Set(plan.rows.filter(r=>r.status!=='duplicate').map(r=>r.record.id))};page=0;
+      selection={plan,signature,time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),selected:new Set(plan.rows.filter(r=>r.status!=='duplicate').map(r=>r.record.id))};page=0;
       const notices = [...plan.errors, ...plan.reviewRows.map(item=>({row:item.row,message:'待核对 · '+item.message}))];
       $('csv-errors').replaceChildren();for(const issue of notices.slice(0,50)){const li=document.createElement('li');li.textContent='第'+issue.row+'行：'+issue.message;$('csv-errors').append(li)}
       $('csv-errors-note').textContent=notices.length>50?'预览显示前 50 项。':'';
       const missingIds=plan.rows.filter(r=>!r.record.source.id).length;
       $('csv-id-note').textContent=missingIds?'有 '+missingIds+' 条记录缺少交易编号：这些记录仅在同一文件同一位置可自动防重。不同文件的相似记录只列为候选，请人工核查。':'交易编号与固定来源名称用于识别同一笔交易；疑似重复仍需要你核查。';
-      $('csv-preview').hidden=false;renderPage();status(plan.errors.length?'存在错误行，本次禁止提交。修正文件后重新选择。':plan.reviewRows.length?'待核对的记录会随本次确认暂存。它们暂不计入收支。':'预览完成，尚未写入。取消勾选不需要的记录，再确认追加范围。');$('csv-preview').focus();
+      $('csv-preview').hidden=false;renderPage();status(selection.blocked?'超出本机容量或记录上限，请查看预览汇总并调整勾选。':plan.errors.length?'存在错误行，本次禁止提交。修正文件后重新选择。':plan.reviewRows.length?'待核对的记录会随本次确认暂存。它们暂不计入收支。':'预览完成，尚未写入。取消勾选不需要的记录，再确认追加范围。');$('csv-preview').focus();
     }catch(error){if(ticket===generation)status(error.message||'文件预览失败，未修改本机数据。');}
     finally{$('csv-build').disabled=false;}
   };
   $('csv-prev').onclick=()=>{if(selection&&page>0){page--;renderPage()}};$('csv-next').onclick=()=>{if(selection&&(page+1)*50<selection.plan.rows.length){page++;renderPage()}};
   $('csv-ack').onchange=updateSummary;$('csv-cancel').onclick=()=>{invalidate();status('已取消本次导入，本机数据未修改。');};
   $('csv-confirm').onclick=()=>{
-    if(!selection||!$('csv-ack').checked||selection.plan.errors.length)return;
+    if(!selection||selection.blocked||!$('csv-ack').checked||selection.plan.errors.length)return;
     if(!app.canImport()||selection.signature!==app.signature()){invalidate();status('数据或待确认状态变化，请重新生成预览。');return;}
     const records=selection.plan.rows.filter(item=>item.status!=='duplicate'&&selection.selected.has(item.record.id)).map(item=>item.record);
     const queued = selection.plan.reviewRows;
     if(!records.length&&!queued.length)return;
     try{
       const month = records.map(r=>r.date.slice(0,7)).sort().at(-1);
-      const previous=app.capture(),next=app.capture();
-      next.demo.data.push(...records);
-      if (queued.length) next.importReviews = [...(next.importReviews || []),...queued];
-      next.demo.audit.unshift({time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),text:'本机账单导入 '+records.length+' 笔，待核对 '+queued.length+' 笔 · '+selection.plan.source});
+      const previous=app.capture(),next=withImport(app.capture(),records,queued);
       app.restore(next,selection.signature);invalidate();undo={payload:previous,signature:app.signature()};$('csv-undo').hidden=false;$('review-import').hidden=!records.length;$('review-import').onclick=()=>root.QYSReviewUI?.selectImport(records[0],month);
       root.QYSDataUI?.refresh();root.QYSImportReviewUI?.refresh();
       if (queued.length) $('csv-queue').open=true;

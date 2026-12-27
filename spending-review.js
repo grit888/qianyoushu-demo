@@ -63,13 +63,16 @@
     }
     $('review-content').hidden=false;
     const snapshot = app.capture(), options = consumption.scopes(snapshot);
-    if (pendingSource) chosenScope = pendingSource;
+    const selected=root.QYSWorkspace?.current();
+    const previous=chosenScope;
+    chosenScope=pendingSource||selected?.scope||chosenScope;
     fill($('review-source'),options,chosenScope);
     const {rows,pending} = consumption.selectScope(snapshot,$('review-source').value);
-    const months = consumption.months(rows,pending);
-    fill($('review-month'),months.map(m=>[m,m]),pendingMonth || $('review-month').value);
+    const months = consumption.monthsFor(snapshot,$('review-source').value);
+    fill($('review-month'),months.map(m=>[m,m]),pendingMonth || selected?.month || $('review-month').value);
     const month = $('review-month').value;
-    if (lastMonth !== undefined && lastMonth !== month) {
+    if(pendingSource)root.QYSWorkspace?.choose(chosenScope,month);
+    if (lastMonth !== undefined && (lastMonth !== month || previous!==chosenScope)) {
       for (const id of ['review-funds','review-typical','review-goal']) $(id).value='';
     }
     lastMonth = month;
@@ -96,8 +99,10 @@
     fill(keep,[['','暂未指定'], ...current.categories.filter(([name])=>name!=='未分类').map(([name])=>[name,name])],keep.value);
     drawPlan();
   }
-  $('review-source').onchange=()=>{chosenScope=$('review-source').value;refresh();};
-  $('review-month').onchange=refresh;
+  $('review-source').onchange=$('review-month').onchange=()=>{
+    root.QYSWorkspace?.choose($('review-source').value,$('review-month').value);
+    refresh();
+  };
   $('review-keep').onchange=drawPlan;
   for(const id of ['review-funds','review-typical','review-goal']) $(id).oninput=drawPlan;
   root.QYSReviewUI=Object.freeze({refresh,

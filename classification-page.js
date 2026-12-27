@@ -10,12 +10,16 @@
     const locked=app.isLocked();$('classify-form').inert=locked;
     if(locked){status('本机账本处于保护状态，请先处理存储问题。');return;}
     const payload=app.capture(),picker=$('classify-month'),previous=picker.value;
-    const months=[...new Set(payload.demo.data.map(r=>r.date.slice(0,7)))].sort().reverse();
+    const selection=root.QYSWorkspace.current();
+    const rows=root.QYSConsumption.selectScope(payload,selection.scope).rows;
+    $('classify-scope').textContent='仅在「'+selection.label+'」中匹配。可在账单明细切换范围。';
+    if(plan&&plan.rule.scope!==selection.scope)invalidate();
+    const months=[...new Set(rows.map(r=>r.date.slice(0,7)))].sort().reverse();
     picker.replaceChildren();for(const value of ['',...months]){const option=document.createElement('option');option.value=value;option.textContent=value||'全部月份';picker.append(option)}
     const desired=picker.dataset.initialized?previous:$('month').value;
     picker.value=desired===''||months.includes(desired)?desired:months[0]||'';
     picker.dataset.initialized='true';
-    $('classify-categories').replaceChildren();for(const value of [...new Set(payload.demo.data.map(r=>r.category))]){const option=document.createElement('option');option.value=value;$('classify-categories').append(option)}
+    $('classify-categories').replaceChildren();for(const value of [...new Set(rows.map(r=>r.category))]){const option=document.createElement('option');option.value=value;$('classify-categories').append(option)}
     if(undo&&undo.signature!==app.signature()){undo=null;$('classify-undo').hidden=true;}
     if(plan&&plan.base!==app.signature()){invalidate();status('账本已变化，请重新生成分类预览。');}
   }
@@ -32,7 +36,7 @@
   $('classify-form').onsubmit=event=>{
     event.preventDefault();invalidate();
     if(!app.canImport()){status('请先处理待确认操作或解除数据保护状态，再预览分类。');return;}
-    try{plan=core.preview(app.capture(),{keyword:$('classify-keyword').value,category:$('classify-category').value,month:$('classify-month').value,direction:$('classify-direction').value});page=0;render();$('classify-preview').hidden=false;$('classify-preview').focus();status(plan.items.length?'已生成预览，尚未修改。请逐项核对旧/新类别。':'没有需要修改的记录。可调整关键词、月份或收支方向。');}
+    try{plan=core.preview(app.capture(),{scope:root.QYSWorkspace.current().scope,keyword:$('classify-keyword').value,category:$('classify-category').value,month:$('classify-month').value,direction:$('classify-direction').value});page=0;render();$('classify-preview').hidden=false;$('classify-preview').focus();status(plan.items.length?'已生成预览，尚未修改。请逐项核对旧/新类别。':'没有需要修改的记录。可调整关键词、月份或收支方向。');}
     catch(error){status(error.message||'分类预览失败，未修改账本。');}
   };
   $('classify-ack').onchange=()=>{if(plan)render()};

@@ -125,3 +125,81 @@ body[data-page=account] .account-page {
   body[data-page=workspace] .site-header nav { width: auto; margin-left: auto; padding: 0; order: 0; gap: 12px; }
   body[data-page=workspace] .site-header #auth-open { margin-left: 0; }
 }
+
+#ledger-view .panel-head { flex-wrap:wrap; gap:8px 12px; }
+#ledger-view .scope-picker { margin-left:auto; min-width:0; }
+#ledger-view #ledger-scope { max-width:160px; text-overflow:ellipsis; }
+#scenario-scope { min-width:0; width:100%; max-width:100%; text-overflow:ellipsis; }
+#forecast-view .scenario-controls { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+#forecast-view .scenario-controls label { min-width:0; }
+@media (max-width:900px){
+  #forecast-view .scenario-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:650px){
+  #ledger-view .panel-head h3 { width:100%; }
+  #ledger-view .panel-head label { margin:0; flex:1 1 42%; min-width:0; display:grid; gap:5px; }
+  #ledger-view .panel-head select,#ledger-view #ledger-scope { max-width:100%; min-width:0; width:100%; }
+}
+
+#ledger-view .ledger-criteria,#ledger-pages:not([hidden]){
+  display:flex;align-items:center;gap:8px;justify-content:space-between;min-width:0;font-size:13px;
+}
+#ledger-view .ledger-criteria{min-height:32px;margin:0 0 5px}
+#ledger-view .ledger-criteria p{margin:0;overflow-wrap:anywhere}
+#ledger-unfilter{background:none;color:#1e599a;padding:4px 0 4px 6px;border:0;white-space:nowrap;cursor:pointer;font-size:13px}
+#ledger-pages{margin-top:10px}
+#ledger-view td:nth-child(2),#proof,#workspace-account-note,#workspace-notice{overflow-wrap:anywhere}
+#ledger-view .ledger-foot{gap:8px;flex-wrap:wrap}
+#ledger-view .chat-panel .suggestions {gap:6px}
+#ledger-view .suggestions button{font-size:12px}
+#ledger-view .chat-panel .input-line{gap:6px}
+#sample-metrics[hidden],#anomaly-more[hidden],#ledger-pages[hidden],#ledger-unfilter[hidden]{display:none!important}
+#anomaly-scope{border:1px solid #b7c9dd;border-radius:7px;padding:7px;background:white;color:#23436b;max-width:190px}
+#anomaly-list .anomaly-card{overflow-wrap:anywhere}
+#anomaly-list .anomaly-card p{white-space:pre-line;line-height:1.8}
+#anomaly-list .source-jump{display:inline-block;margin:10px 8px 0 0;min-height:32px}
+#anomaly-count{margin:12px 0 18px;color:#205583;font-size:15px;font-weight:600}
+#monthly-close-view .monthly-close-actions button,#model-settings-view .model-actions button,.clear-books button{
+  border:1px solid #b6cbe3;border-radius:9px;min-height:44px;background:white;color:#215691;
+  padding:10px 19px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;
+}
+#monthly-close-view .monthly-close-actions .backup-primary,#model-settings-view .model-actions .backup-primary{
+  background:#205b9e;color:white;border-color:#205b9e;
+}
+#monthly-close-view .monthly-close-actions button:hover,#model-settings-view .model-actions button:hover{
+  box-shadow:0 2px 6px #12335817;border-color:#245d9c;
+}
+#monthly-close-view .monthly-close-actions button:disabled,#model-settings-view .model-actions button:disabled,.clear-books button:disabled{
+  opacity:.55;cursor:not-allowed;
+}
+#model-settings-view #model-clear,.clear-books button{color:#993c32;border-color:#ddb1aa}
+#model-settings-view .model-actions {margin-top:6px}
+#model-settings-view form{background:white;padding:22px;border:1px solid #d7e2f0;border-radius:14px}
+#model-settings-view .sub-intro{margin-bottom:0}
+.clear-books{margin:24px 0 0;border-top:1px solid #dae3ef;padding:18px 0;line-height:1.75;color:#536b86;font-size:14px}
+.clear-books summary{color:#923d31;cursor:pointer;font-weight:600}
+.clear-books label{display:flex;align-items:center;gap:8px;margin:16px 0}
+.clear-books input{width:18px;height:18px}
+@media(max-width:650px){
+  body[data-page=workspace] .app-main .app-top{display:flex;align-items:center;justify-content:space-between;flex-direction:row;gap:8px;padding:11px 14px;min-height:0}
+  body[data-page=workspace] .app-top .workspace-location{flex:1;min-width:0}
+  body[data-page=workspace] .app-top .workspace-location h1 {font-size:18px;line-height:1.4;margin:0;text-align:left}
+  body[data-page=workspace] .app-top .workspace-tools,body[data-page=workspace] .app-top .data-actions{width:auto;gap:4px;margin:0}
+  body[data-page=workspace] .app-top .text-btn {min-height:34px;font-size:12px;padding:5px 7px}
+  body[data-page=workspace] .app-main #workspace-notice {font-size:12px;padding:9px 14px;line-height:1.55}
+  body[data-page=workspace] .app-main .alt-panel{padding-top:16px}
+  body[data-page=workspace] .alt-panel .panel-head {align-items:center;flex-wrap:wrap;gap:6px}
+  body[data-page=workspace] .alt-panel .sub-intro{line-height:1.6;margin:10px 0;font-size:14px}
+  body[data-page=workspace] .app-main .ledger-panel{padding:12px}
+  #ledger-view .panel-head label{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr);font-size:12px}
+  #ledger-view .ledger-panel th,#ledger-view .ledger-panel td{padding-left:6px;padding-right:6px}
+  #ledger-view .ledger-panel th:nth-child(2){min-width:48px}
+  #ledger-view .ledger-panel td.numeric{word-break:normal;white-space:normal;overflow-wrap:anywhere}
+  #model-settings-view form{padding:15px;gap:13px;margin-top:15px}
+  #model-settings-view .model-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #model-settings-view .model-actions .backup-primary{grid-column:1/-1}
+  #monthly-close-view .monthly-close-actions{display:grid;grid-template-columns:1fr 1.15fr}
+  #monthly-close-view .monthly-close-actions button{padding:8px}
+  #anomaly-list .anomaly-card{display:block}
+  #anomaly-list .anomaly-actions{display:flex;flex-wrap:wrap;align-items:center;margin-top:10px}
+}

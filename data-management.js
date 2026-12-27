@@ -15,7 +15,7 @@
       ['消费合计', money(s.consumption)], ['转账流入', money(s.transferIn)],
       ['转账流出', money(s.transferOut)], ['订阅', s.active + ' 项有效 / 共 ' + s.subscriptions + ' 项'],
       ['周期计划', s.plans + ' 项'], ['分类预算', s.budgets + ' 项'],
-      [purposeLabel, s.transferPurposes + ' 条'], ['导入待核对',s.importReviews+' 条'], ['月结', payload.monthlyClose ? payload.monthlyClose.month : '未保存'], ['异常标注', s.feedback + ' 条'], ['已完成组合任务', s.tasks + ' 个'],
+      [purposeLabel, s.transferPurposes + ' 条'], ['导入待核对',s.importReviews+' 条'], ['月结', s.closeCount ? s.closeCount+' 份 · 最近 '+s.monthlyClose : '未保存'], ['异常标注', s.feedback + ' 条'], ['已完成组合任务', s.tasks + ' 个'],
       ['操作记录', s.audit + ' 条'], ['记录日期', s.start + ' 至 ' + s.end]
     ];
   }
@@ -26,17 +26,19 @@
       : '按记录编号核对，账单明细相同。订阅、操作记录和标注仍按备份恢复。';
     const hasPurposes = current.transferPurposes?.length || incoming.transferPurposes?.length;
     const purposesChanged = hasPurposes && !root.QYSTransferPurpose.sameEntries(current.transferPurposes,incoming.transferPurposes);
+    const closeSeries=p=>JSON.stringify([...(p.monthlyCloses||(p.monthlyClose?[p.monthlyClose]:[]))].sort((a,b)=>(a.month+a.scope).localeCompare(b.month+b.scope)));
+    const closesChanged=closeSeries(current)!==closeSeries(incoming);
     const before = new Map(summaryMetrics(current));
     const body = $('restore-comparison-rows');
     body.replaceChildren();
     let differences = 0;
     for (const [label, after] of summaryMetrics(incoming)) {
       const row = document.createElement('tr');
-      const changed = before.get(label) !== after || (label === purposeLabel && purposesChanged);
+      const changed = before.get(label) !== after || (label==='月结'&&closesChanged) || (label === purposeLabel && purposesChanged);
       if (changed) differences++;
       const heading = document.createElement('th');
       heading.scope = 'row';
-      heading.textContent = label + (label === purposeLabel && purposesChanged ? '（用途或回款关联有变化）' : changed ? '（有变化）' : '');
+      heading.textContent = label + (label==='月结'&&closesChanged?'（月份或余额变化）':label === purposeLabel && purposesChanged ? '（用途或回款关联有变化）' : changed ? '（有变化）' : '');
       const left = document.createElement('td');
       const right = document.createElement('td');
       left.textContent = before.get(label);
@@ -50,7 +52,10 @@
       : '下表各项汇总相同。';
   }
   function refresh(){
-    const locked=app.isLocked();$('export-state').disabled=locked;$('import-file').disabled=locked;
+    const locked=app.isLocked();
+    $('clear-local-ack').checked=false;$('clear-local').disabled=true;
+    $('clear-local-ack').disabled=locked;
+    $('export-state').disabled=locked;$('import-file').disabled=locked;
     if(locked){$('data-summary').replaceChildren();status('本机数据处于保护状态。请通过上方提示下载原始缓存，再处理恢复。');return;}
     const summary = $('data-summary');
     summary.replaceChildren();
@@ -80,7 +85,7 @@
       preview={payload,signature};drawComparison(app.capture(),payload);
       $('import-preview').hidden=false;$('import-ack').checked=false;$('import-confirm').disabled=true;
       status('校验通过，尚未导入。请核对下方数据与整体替换范围。');$('import-preview').focus();
-    }catch{if(current!==ticket)return;clearPreview();status('读取或校验失败。请选择钱有数导出的版本 1 至 7 的完整 JSON 备份。');}
+    }catch{if(current!==ticket)return;clearPreview();status('读取或校验失败。请选择钱有数导出的版本 1 至 8 的完整 JSON 备份。');}
   };
   $('import-ack').onchange=()=>{$('import-confirm').disabled=!preview||!$('import-ack').checked;};
   $('import-cancel').onclick=()=>{clearPreview();status('已取消导入，本机数据未修改。');};
@@ -90,7 +95,7 @@
     try{
       const previous=app.capture();app.restore(preview.payload,preview.signature);
       clearPreview();undo={payload:previous,signature:app.signature()};$('import-undo').hidden=false;refresh();
-      status('导入完成，已整体替换本机演示数据。当前页面会话可撤销一次；刷新页面后撤销入口失效。');
+      status('导入完成，已整体替换本机账本。当前页面会话可撤销一次；刷新页面后撤销入口失效。');
     }catch{clearPreview();status('导入失败：保存空间不足、其他标签页已修改数据或浏览器存储不可用。本机原数据未替换，请刷新后重试。');}
   };
   $('import-undo').onclick=()=>{
@@ -100,6 +105,16 @@
     catch{status('撤销保存失败，当前数据保持不变。请检查存储空间或刷新后重试。');}
   };
   root.addEventListener('storage',event=>{if(event.key!==null&&event.key!==backup.KEY)return;clearPreview();undo=null;$('import-undo').hidden=true;status('其他标签页的数据已变化。请刷新本页后再备份或恢复。');});
+  $('clear-local-ack').onchange=()=>{$('clear-local').disabled=!$('clear-local-ack').checked||!app.canImport()};
+  $('clear-local').onclick=()=>{
+    if(!$('clear-local-ack').checked||!app.canImport())return;
+    if(!root.confirm('最后确认。将删除此浏览器的钱有数账单、导入记录、月结和计划，仅恢复初始样例。操作不可撤销。'))return;
+    try{
+      app.clearBooks();
+      clearPreview();undo=null;$('import-undo').hidden=true;
+      refresh();status('本机账本已清空，仅保留初始样例。');
+      root.location?.reload();
+    }catch{status('未能完成清理，请刷新页面核对存储状态。')}
+  };
   root.QYSDataUI=Object.freeze({refresh});refresh();
 })(window);
-
