@@ -88,6 +88,7 @@
       $('csv-totals').textContent += ' · 新增待核对 '+selection.plan.reviewRows.length+' 笔 · 已记录待核对或已处理 '+selection.plan.knownReviews+' 笔';
     }
     $('csv-confirm').textContent = selection.plan.reviewRows.length ? '确认入账并保存待核对' : '确认追加到本机账本';
+    $('csv-totals').textContent+=' · 当前账本剩余 '+Math.floor(selection.free/1024)+' KB';
     selection.blocked=false;
     if(!selection.plan.errors.length&&(items.length||selection.plan.reviewRows.length)){
       try{
@@ -119,7 +120,7 @@
       const snapshot=app.capture();
       const plan=await csv.preview({...input,source:$('csv-source').value,existing:snapshot.demo.data,reviews:snapshot.importReviews});
       if(ticket!==generation)return;if(signature!==app.signature()){status('预览期间本机数据变化，请重新生成预览。');return;}
-      selection={plan,signature,time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),selected:new Set(plan.rows.filter(r=>r.status!=='duplicate').map(r=>r.record.id))};page=0;
+      selection={plan,signature,free:root.QYSBackup.remainingBytes(snapshot),time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),selected:new Set(plan.rows.filter(r=>r.status!=='duplicate').map(r=>r.record.id))};page=0;
       const notices = [...plan.errors, ...plan.reviewRows.map(item=>({row:item.row,message:'待核对 · '+item.message}))];
       $('csv-errors').replaceChildren();for(const issue of notices.slice(0,50)){const li=document.createElement('li');li.textContent='第'+issue.row+'行：'+issue.message;$('csv-errors').append(li)}
       $('csv-errors-note').textContent=notices.length>50?'预览显示前 50 项。':'';

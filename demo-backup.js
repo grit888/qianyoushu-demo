@@ -92,6 +92,9 @@
     if(new TextEncoder().encode(text).length>MAX_BYTES)throw Error('追加后本机账本将超过 2 MB。请减少勾选记录或先备份并整理现有数据。');
     return text;
   }
+  function remainingBytes(payload){
+    return Math.max(0,MAX_BYTES-new TextEncoder().encode(JSON.stringify(documentFor(payload))).length);
+  }
   function preflight(payload){
     if(payload.demo.data.length>10000)throw Error('账本最多保留 10000 笔记录，当前选择超出 '+(payload.demo.data.length-10000)+' 笔。请减少勾选记录。');
     return new TextEncoder().encode(encode(documentFor(payload))).length;
@@ -145,7 +148,7 @@
   }
   function summary(payload){
     const rows=payload.demo.data,dates=rows.map(r=>r.date).sort();
-    return {plans:payload.recurring?.length||0,budgets:payload.budgets?.length||0,transferPurposes:payload.transferPurposes?.length||0,importReviews:payload.importReviews?.filter(item=>item.state==='pending').length||0,monthlyClose:payload.monthlyCloses?.[0]?.month||payload.monthlyClose?.month||null,closeCount:payload.monthlyCloses?.length??(payload.monthlyClose?1:0),rows:rows.length,income:rows.filter(r=>r.kind==='income').reduce((s,r)=>s+r.cents,0),expense:rows.filter(r=>r.kind==='expense').reduce((s,r)=>s+r.cents,0),earned:rows.filter(r=>r.kind==='income'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),consumption:rows.filter(r=>r.kind==='expense'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),transferIn:rows.filter(r=>r.kind==='income'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),transferOut:rows.filter(r=>r.kind==='expense'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),subscriptions:payload.demo.subs.length,active:payload.demo.subs.filter(r=>r.active).length,feedback:Object.keys(payload.feedback).length,tasks:payload.task?.status==='completed'?1:0,audit:payload.demo.audit.length,start:dates[0]||'无',end:dates.at(-1)||'无'};
+    return {imported:rows.filter(row=>row.source).length,plans:payload.recurring?.length||0,budgets:payload.budgets?.length||0,transferPurposes:payload.transferPurposes?.length||0,importReviews:payload.importReviews?.filter(item=>item.state==='pending').length||0,monthlyClose:payload.monthlyCloses?.[0]?.month||payload.monthlyClose?.month||null,closeCount:payload.monthlyCloses?.length??(payload.monthlyClose?1:0),rows:rows.length,income:rows.filter(r=>r.kind==='income').reduce((s,r)=>s+r.cents,0),expense:rows.filter(r=>r.kind==='expense').reduce((s,r)=>s+r.cents,0),earned:rows.filter(r=>r.kind==='income'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),consumption:rows.filter(r=>r.kind==='expense'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),transferIn:rows.filter(r=>r.kind==='income'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),transferOut:rows.filter(r=>r.kind==='expense'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),subscriptions:payload.demo.subs.length,active:payload.demo.subs.filter(r=>r.active).length,feedback:Object.keys(payload.feedback).length,tasks:payload.task?.status==='completed'?1:0,audit:payload.demo.audit.length,start:dates[0]||'无',end:dates.at(-1)||'无'};
   }
   function compareRecords(current, incoming) {
     const remaining = new Map(current.map(row => [row.id, row]));
@@ -163,5 +166,5 @@
     }
     return {added, removed:remaining.size, changed};
   }
-  root.QYSBackup=Object.freeze({KEY,MAX_BYTES,preflight,exportText,parse:text=>parseDocument(text),load,commit,summary,normalize,compareRecords});
+  root.QYSBackup=Object.freeze({KEY,MAX_BYTES,preflight,remainingBytes,exportText,parse:text=>parseDocument(text),load,commit,summary,normalize,compareRecords});
 })(globalThis);

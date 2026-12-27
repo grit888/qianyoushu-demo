@@ -54,12 +54,17 @@
   function refresh(){
     const locked=app.isLocked();
     $('clear-local-ack').checked=false;$('clear-local').disabled=true;
-    $('clear-local-ack').disabled=locked;
+    $('clear-local-ack').disabled=locked;$('export-before-clear').disabled=locked;
     $('export-state').disabled=locked;$('import-file').disabled=locked;
     if(locked){$('data-summary').replaceChildren();status('本机数据处于保护状态。请通过上方提示下载原始缓存，再处理恢复。');return;}
     const summary = $('data-summary');
     summary.replaceChildren();
-    for (const [label, value] of summaryMetrics(app.capture())) appendMetric(summary, label, value);
+    const snapshot=app.capture();
+    for (const [label, value] of summaryMetrics(snapshot)) appendMetric(summary, label, value);
+    const counts=backup.summary(snapshot);
+    const imported=counts.imported||0;
+    $('clear-local-impact').textContent='当前共有 '+counts.rows+' 笔账单，含 '+imported+' 笔导入记录。清空将一并移除 '+
+      counts.budgets+' 项预算、'+counts.closeCount+' 份月结、'+counts.plans+' 项计划、待核对流水、标注和操作记录。';
     if(undo&&undo.signature!==app.signature()){undo=null;$('import-undo').hidden=true;}
   }
   $('export-state').onclick=()=>{
@@ -105,10 +110,11 @@
     catch{status('撤销保存失败，当前数据保持不变。请检查存储空间或刷新后重试。');}
   };
   root.addEventListener('storage',event=>{if(event.key!==null&&event.key!==backup.KEY)return;clearPreview();undo=null;$('import-undo').hidden=true;status('其他标签页的数据已变化。请刷新本页后再备份或恢复。');});
+  $('export-before-clear').onclick=$('export-state').onclick;
   $('clear-local-ack').onchange=()=>{$('clear-local').disabled=!$('clear-local-ack').checked||!app.canImport()};
   $('clear-local').onclick=()=>{
     if(!$('clear-local-ack').checked||!app.canImport())return;
-    if(!root.confirm('最后确认。将删除此浏览器的钱有数账单、导入记录、月结和计划，仅恢复初始样例。操作不可撤销。'))return;
+    if(!root.confirm($('clear-local-impact').textContent+'仅恢复初始样例，操作不可撤销。确认清空？'))return;
     try{
       app.clearBooks();
       clearPreview();undo=null;$('import-undo').hidden=true;
