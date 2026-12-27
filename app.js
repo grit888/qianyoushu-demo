@@ -4,9 +4,9 @@ const initial=[['09-01','生活费','收入',300000,'income'],['09-02','校园�
 let data=[],subs=[],audit=[],pending=null,quotes=new Map(),serial=0,daily=0,view='ledger';
 let cacheLocked=false, corruptRaw=null;
 let loadedBackup=QYSBackup.load(localStorage), snapshotRaw=loadedBackup.raw, lastSavedPayload=loadedBackup.payload;
-let recurring=loadedBackup.payload?.recurring,budgets=loadedBackup.payload?.budgets,transferPurposes=loadedBackup.payload?.transferPurposes,importReviews=loadedBackup.payload?.importReviews,monthlyClose=loadedBackup.payload?.monthlyClose,monthlyCloses=loadedBackup.payload?.monthlyCloses;
-function captureDemo(){return {demo:JSON.parse(JSON.stringify({data,subs,audit,daily,serial})),task:taskState?JSON.parse(JSON.stringify(taskState)):null,feedback:{...anomalyFeedback},...(recurring!==undefined?{recurring:JSON.parse(JSON.stringify(recurring))}:{}),...(budgets!==undefined?{budgets:JSON.parse(JSON.stringify(budgets))}:{}),...(transferPurposes!==undefined?{transferPurposes:JSON.parse(JSON.stringify(transferPurposes))}:{}),...(importReviews!==undefined?{importReviews:JSON.parse(JSON.stringify(importReviews))}:{}),...(monthlyClose!==undefined?{monthlyClose:JSON.parse(JSON.stringify(monthlyClose))}:{}),...(monthlyCloses!==undefined?{monthlyCloses:JSON.parse(JSON.stringify(monthlyCloses))}:{})}}
-function applyPayload(payload){({data,subs,audit,daily,serial}=payload.demo);taskState=payload.task;anomalyFeedback=payload.feedback;recurring=payload.recurring;budgets=payload.budgets;transferPurposes=payload.transferPurposes;importReviews=payload.importReviews;monthlyClose=payload.monthlyClose;monthlyCloses=payload.monthlyCloses;pending=null;quotes=new Map();}
+let recurring=loadedBackup.payload?.recurring,budgets=loadedBackup.payload?.budgets,transferPurposes=loadedBackup.payload?.transferPurposes,importReviews=loadedBackup.payload?.importReviews,monthlyClose=loadedBackup.payload?.monthlyClose,monthlyCloses=loadedBackup.payload?.monthlyCloses,importBatches=loadedBackup.payload?.importBatches,savingsPlans=loadedBackup.payload?.savingsPlans;
+function captureDemo(){return {demo:JSON.parse(JSON.stringify({data,subs,audit,daily,serial})),task:taskState?JSON.parse(JSON.stringify(taskState)):null,feedback:{...anomalyFeedback},...(recurring!==undefined?{recurring:JSON.parse(JSON.stringify(recurring))}:{}),...(budgets!==undefined?{budgets:JSON.parse(JSON.stringify(budgets))}:{}),...(transferPurposes!==undefined?{transferPurposes:JSON.parse(JSON.stringify(transferPurposes))}:{}),...(importReviews!==undefined?{importReviews:JSON.parse(JSON.stringify(importReviews))}:{}),...(monthlyClose!==undefined?{monthlyClose:JSON.parse(JSON.stringify(monthlyClose))}:{}),...(monthlyCloses!==undefined?{monthlyCloses:JSON.parse(JSON.stringify(monthlyCloses))}:{}),...(importBatches!==undefined?{importBatches:JSON.parse(JSON.stringify(importBatches))}:{}),...(savingsPlans!==undefined?{savingsPlans:JSON.parse(JSON.stringify(savingsPlans))}:{})}}
+function applyPayload(payload){({data,subs,audit,daily,serial}=payload.demo);taskState=payload.task;anomalyFeedback=payload.feedback;recurring=payload.recurring;budgets=payload.budgets;transferPurposes=payload.transferPurposes;importReviews=payload.importReviews;monthlyClose=payload.monthlyClose;monthlyCloses=payload.monthlyCloses;importBatches=payload.importBatches;savingsPlans=payload.savingsPlans;pending=null;quotes=new Map();}
 function savePayload(payload){const raw=QYSBackup.commit(localStorage,payload,snapshotRaw);snapshotRaw=raw;lastSavedPayload=QYSBackup.normalize(payload);}
 let ledgerScope;
 const scopeSnapshot=()=>({demo:{data},transferPurposes,importReviews});
@@ -34,7 +34,13 @@ function chooseScope(scope,month){
 }
 globalThis.QYSWorkspace=Object.freeze({
   current:()=>({scope:ledgerScope,month:$('month').value,label:scopeLabel()}),
-  choose:chooseScope
+  choose:chooseScope,
+  showEntries(scope,month,category='',direction='all'){
+    selectLedger(scope,month);
+    if(category)$('category').value=category;
+    $('direction').value=category?'expense':direction;
+    renderLedger();updateDataIdentity();saveLedgerFilters();
+  }
 });
 
 function persistDemo(){if(cacheLocked)return false;try{savePayload(captureDemo());return true}catch{if(lastSavedPayload)applyPayload(QYSBackup.normalize(lastSavedPayload));cacheLocked=true;corruptRaw=snapshotRaw??JSON.stringify(lastSavedPayload?.demo||captureDemo().demo);$('cache-warning').hidden=false;$('cache-warning-title').textContent='保存失败，已恢复上次保存的数据';$('cache-warning-note').textContent='浏览器空间不足或其他标签页已修改数据。当前演示暂时只读；可下载已保存状态，刷新后再试。';setDemoLocked(true);refreshDemoUI();return false}}
@@ -329,6 +335,8 @@ function resetDemoOnly(){
   if(current.transferPurposes)clean.transferPurposes=current.transferPurposes.filter(t=>ids.has(t.transferId)&&(!t.expenseId||ids.has(t.expenseId)));
   if(current.monthlyClose)clean.monthlyClose=current.monthlyClose;
   if(current.monthlyCloses)clean.monthlyCloses=current.monthlyCloses;
+  if(current.importBatches)clean.importBatches=current.importBatches;
+  if(current.savingsPlans)clean.savingsPlans=current.savingsPlans;
   if(imported.length||current.importReviews?.length){
     clean.demo.audit=current.demo.audit;
     clean.demo.audit.unshift({time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),text:'重置演示样例 · 保留导入记录 '+imported.length+' 笔'});

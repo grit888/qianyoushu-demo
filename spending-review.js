@@ -19,29 +19,43 @@
     }
     select.value = pairs.some(([key]) => key === wanted) ? wanted : pairs[0]?.[0] || '';
   }
-  function drawPlan() {
-    const inputs = ['review-funds','review-typical','review-goal'].map(id => $(id).value.trim());
-    const result = $('review-plan');
-    if (inputs.some(v => !v)) { result.textContent='填完三个金额即可核对本月计划。'; return; }
-    if (!inputs.every(v => /^(?:0|[1-9]\d{0,7})(?:\.\d{1,2})?$/.test(v))) {
-      result.textContent='请输入非负金额，最多两位小数。'; return;
+  const fieldIds=['review-funds','review-reserve','review-goal','review-typical'];
+  function readPlan(){
+    const [funds,reserve,target,typical]=fieldIds.map(id=>{
+      const value=$(id).value.trim();
+      if(!value)return null;
+      if(!/^(?:0|[1-9]\d{0,7})(?:\.\d{1,2})?$/.test(value))throw Error('请输入非负金额，最多 8 位整数、2 位小数。');
+      return Math.round(Number(value)*100);
+    });
+    if(funds===null||target===null||reserve===null)throw Error('填写可支配金额、尚需预留的开支和储蓄目标后即可试算。');
+    return {scope:chosenScope,month:lastMonth,funds,reserve,target,typical,keep:$('review-keep').value};
+  }
+  function drawPlan(){
+    const output=$('review-plan');
+    $('review-save').disabled=true;
+    if(!lastMonth){output.textContent='当前没有可选月份，请先导入含日期的账单。';return;}
+    let data;
+    try{data=readPlan();}catch(error){output.textContent=error.message;return;}
+    const p=root.QYSInsights.savings(current,data);
+    let note=money(data.funds)+' − 已记净消费 '+money(current.spent)+' − 预留 '+money(data.reserve)+' = '+money(p.available)+'。';
+    note+=p.room<0?'距储蓄目标还差 '+money(-p.room)+'。先核对资金和必要开支，再调整目标。':'若没有其他支出，达标后还余 '+money(p.room)+'。';
+    if(p.typicalGap!==null)note+=' 按平常整月消费另算，'+(p.typicalGap<0?'距目标差 ':'达标后余 ')+money(Math.abs(p.typicalGap))+'。';
+    if(p.room<0&&p.adjustable)note+=(data.keep?'保留「'+data.keep+'」后，':'')+'可先核对「'+p.adjustable[0]+'」的 '+money(p.adjustable[1])+'，已发生消费不能直接当作节省。';
+    output.textContent=note;
+    $('review-save').disabled=!root.QYSDemoData.canImport();
+  }
+  function savePlan(remove){
+    const app=root.QYSDemoData;
+    if(!app.canImport()||!lastMonth){$('review-saved').textContent='请先处理待确认操作，检查所选月份。';return;}
+    try{
+      const data=app.capture(), signature=app.signature();
+      data.savingsPlans=(data.savingsPlans||[]).filter(p=>p.scope!==chosenScope||p.month!==lastMonth);
+      if(!remove)data.savingsPlans.push(readPlan());
+      app.restore(data,signature);
+      $('review-saved').textContent=remove?'已移除本月计划。':'已保存到本机，首页可查看。';
+    }catch(error){
+      $('review-saved').textContent=error.message.includes('金额')?error.message:'保存失败，请检查浏览器空间或其他标签页的修改，刷新后重试。';
     }
-    const [funds,typical,goal] = inputs.map(v => Math.round(Number(v)*100));
-    const p = plan(funds,typical,goal);
-    if (p.ceiling < 0) {
-      result.textContent='储蓄目标比本月可支配金额还高 '+money(-p.ceiling)+'。请先调整目标或可用资金。'; return;
-    }
-    let note = '为留出 '+money(goal)+'，整月消费需控制在 '+money(p.ceiling)+' 以内。';
-    note += p.gap < 0 ? '按你填写的平常消费额，还需减少 '+money(-p.gap)+' 才能达到目标。' :
-      '按你填写的平常消费额，可以达到目标，还余 '+money(p.gap)+'。';
-    if (current?.spent > p.ceiling) note += '仅当前来源已记录的消费就高出这个上限 '+money(current.spent-p.ceiling)+'。';
-    const keep = $('review-keep').value;
-    if (p.gap < 0 && keep) {
-      const candidate = current.categories.find(([name]) => name !== keep && name !== '未分类');
-      if (candidate) note += '你选择保留「'+keep+'」。其余已分类开支中，「'+candidate[0]+'」金额最高（'+money(candidate[1])+'），可以先逐笔核对。';
-      else note += '你选择保留「'+keep+'」。这个来源还没有其他已分类消费可供比较。';
-    }
-    result.textContent=note;
   }
   function ranking(id, entries, total) {
     const list=$(id);
@@ -64,7 +78,6 @@
     $('review-content').hidden=false;
     const snapshot = app.capture(), options = consumption.scopes(snapshot);
     const selected=root.QYSWorkspace?.current();
-    const previous=chosenScope;
     chosenScope=pendingSource||selected?.scope||chosenScope;
     fill($('review-source'),options,chosenScope);
     const {rows,pending} = consumption.selectScope(snapshot,$('review-source').value);
@@ -72,12 +85,18 @@
     fill($('review-month'),months.map(m=>[m,m]),pendingMonth || selected?.month || $('review-month').value);
     const month = $('review-month').value;
     if(pendingSource)root.QYSWorkspace?.choose(chosenScope,month);
-    if (lastMonth !== undefined && (lastMonth !== month || previous!==chosenScope)) {
-      for (const id of ['review-funds','review-typical','review-goal']) $(id).value='';
-    }
+    chosenScope=$('review-source').value;
     lastMonth = month;
+    const stored=snapshot.savingsPlans?.find(p=>p.scope===chosenScope&&p.month===month);
+    const values=[stored?.funds,stored?.reserve,stored?.target,stored?.typical];
+    fieldIds.forEach((id,i)=>$(id).value=values[i]==null?'':(values[i]/100).toFixed(2));
+    $('review-remove').hidden=!stored;
+    $('review-saved').textContent=stored?'已读取本机计划。':'';
+    root.QYSInsightsUI?.refreshReview(snapshot,chosenScope,month);
     pendingSource=null;pendingMonth=null;
     current = consumption.report(rows,month,consumption.offsets(snapshot));
+    $('review-use-income').disabled=!current.income||current.income>9999999999;
+    $('review-use-income').textContent='使用已记收入 '+money(current.income);
     root.QYSTransferPurposeUI.refresh(snapshot,rows.filter(row=>row.date.startsWith(month)));
     $('review-status').textContent=current.first ? '记录范围 '+current.first+' 至 '+current.last+'。' : '这个范围没有本月账单。';
     $('review-queue-link').hidden = !pending.length;
@@ -96,15 +115,21 @@
       '金额最高的类别是'+current.categories[0][0]+'。回看其中的交易，哪些是你希望优先保留的开销？';
     $('review-classify').hidden = !unassigned;
     const keep = $('review-keep');
-    fill(keep,[['','暂未指定'], ...current.categories.filter(([name])=>name!=='未分类').map(([name])=>[name,name])],keep.value);
+    const names=new Set(current.categories.map(([name])=>name).filter(name=>name!=='未分类'));
+    if(stored?.keep)names.add(stored.keep);
+    fill(keep,[['','暂未指定'], ...[...names].map(name=>[name,name])],stored?.keep||'');
     drawPlan();
   }
   $('review-source').onchange=$('review-month').onchange=()=>{
     root.QYSWorkspace?.choose($('review-source').value,$('review-month').value);
     refresh();
   };
-  $('review-keep').onchange=drawPlan;
-  for(const id of ['review-funds','review-typical','review-goal']) $(id).oninput=drawPlan;
+  const update=()=>{$('review-saved').textContent='试算中，尚未保存。';drawPlan();};
+  $('review-keep').onchange=update;
+  for(const id of fieldIds)$(id).oninput=update;
+  $('review-use-income').onclick=()=>{$('review-funds').value=(current.income/100).toFixed(2);update();};
+  $('review-save').onclick=()=>savePlan(false);
+  $('review-remove').onclick=()=>savePlan(true);
   root.QYSReviewUI=Object.freeze({refresh,
     selectImport(row,month){pendingSource=consumption.sourceKey(row);pendingMonth=month;},
     selectTransfer(row) {

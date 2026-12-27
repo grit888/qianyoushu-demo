@@ -15,7 +15,7 @@
     return JSON.parse(JSON.stringify(task));
   }
   function normalize(payload){
-    keys(payload,['demo','task','feedback','recurring','budgets','transferPurposes','importReviews','monthlyClose','monthlyCloses']);
+    keys(payload,['demo','task','feedback','recurring','budgets','transferPurposes','importReviews','monthlyClose','monthlyCloses','importBatches','savingsPlans']);
     const demo=payload.demo;
     keys(demo,['data','subs','audit','daily','serial']);
     root.QYSDemoCore.validateState(demo);
@@ -80,13 +80,29 @@
         return entry;
       });
     }
+    if(payload.importBatches!==undefined)result.importBatches=root.QYSBatches.normalize(result,payload.importBatches);
+    if(payload.savingsPlans!==undefined){
+      if(!Array.isArray(payload.savingsPlans)||payload.savingsPlans.length>2400)invalid();
+      const seen=new Set();
+      result.savingsPlans=payload.savingsPlans.map(item=>{
+        keys(item,['scope','month','funds','typical','target','reserve','keep']);
+        const {scope,month,funds,typical,target,reserve,keep}=item;
+        if(typeof scope!=='string'||!(/^(?:imports|sample)$/.test(scope)||scope.startsWith('file:')&&scope.slice(5).trim()&&scope.length<=85)
+          ||typeof month!=='string'||!/^(?:19|20|21)\d{2}-(?:0[1-9]|1[0-2])$/.test(month)
+          ||typeof keep!=='string'||keep.length>100||seen.has(scope+'\0'+month)
+          ||![funds,target,reserve,...(typical===null?[]:[typical])].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=9999999999))invalid();
+        seen.add(scope+'\0'+month);
+        return {scope,month,funds,typical,target,reserve,keep};
+      });
+    }
     return result;
   }
+  function requiresV9(payload){return payload.importBatches!==undefined||payload.savingsPlans!==undefined;}
   function requiresV8(payload){
     return payload.monthlyCloses!==undefined||payload.demo.data.some(r=>r.source?.refundCents!==undefined)
       ||Object.keys(payload.feedback).some(key=>key.includes(':'));
   }
-  function documentFor(payload){return {format:'qianyoushu-demo',version:requiresV8(payload)?8:payload.monthlyClose!==undefined?7:payload.importReviews!==undefined?6:payload.transferPurposes!==undefined?5:payload.budgets!==undefined?4:payload.recurring!==undefined?3:payload.demo.data.some(r=>r.id.startsWith('CSV-'))?2:1,exportedAt:new Date().toISOString(),payload:normalize(payload)};}
+  function documentFor(payload){return {format:'qianyoushu-demo',version:requiresV9(payload)?9:requiresV8(payload)?8:payload.monthlyClose!==undefined?7:payload.importReviews!==undefined?6:payload.transferPurposes!==undefined?5:payload.budgets!==undefined?4:payload.recurring!==undefined?3:payload.demo.data.some(r=>r.id.startsWith('CSV-'))?2:1,exportedAt:new Date().toISOString(),payload:normalize(payload)};}
   function encode(doc){
     const text=JSON.stringify(doc);
     if(new TextEncoder().encode(text).length>MAX_BYTES)throw Error('追加后本机账本将超过 2 MB。请减少勾选记录或先备份并整理现有数据。');
@@ -103,8 +119,9 @@
     if(typeof text!=='string'||text.length>MAX_BYTES||new TextEncoder().encode(text).length>MAX_BYTES)throw Error('文件超过 2 MB，未读取或修改本机数据。');
     let doc;try{doc=JSON.parse(text)}catch{invalid()}
     keys(doc,['format','version','exportedAt','payload']);
-    if(doc.format!=='qianyoushu-demo'||![1,2,3,4,5,6,7,8].includes(doc.version)||typeof doc.exportedAt!=='string'||!Number.isFinite(Date.parse(doc.exportedAt)))invalid();
+    if(doc.format!=='qianyoushu-demo'||![1,2,3,4,5,6,7,8,9].includes(doc.version)||typeof doc.exportedAt!=='string'||!Number.isFinite(Date.parse(doc.exportedAt)))invalid();
     let payload;try{payload=normalize(doc.payload)}catch{invalid()}
+    if(doc.version<9&&requiresV9(payload))invalid();
     if(doc.version<8&&requiresV8(payload))invalid();
     if(doc.version<7&&payload.monthlyClose!==undefined)invalid();
     if(doc.version<6&&payload.importReviews!==undefined)invalid();
@@ -125,6 +142,8 @@
     if(payload.importReviews!==undefined)clean.importReviews=payload.importReviews;
     if(payload.monthlyClose!==undefined)clean.monthlyClose=payload.monthlyClose;
     if(payload.monthlyCloses!==undefined)clean.monthlyCloses=payload.monthlyCloses;
+    if(payload.importBatches!==undefined)clean.importBatches=payload.importBatches;
+    if(payload.savingsPlans!==undefined)clean.savingsPlans=payload.savingsPlans;
     return encode(documentFor(clean));
   }
   function load(storage){
@@ -148,7 +167,7 @@
   }
   function summary(payload){
     const rows=payload.demo.data,dates=rows.map(r=>r.date).sort();
-    return {imported:rows.filter(row=>row.source).length,plans:payload.recurring?.length||0,budgets:payload.budgets?.length||0,transferPurposes:payload.transferPurposes?.length||0,importReviews:payload.importReviews?.filter(item=>item.state==='pending').length||0,monthlyClose:payload.monthlyCloses?.[0]?.month||payload.monthlyClose?.month||null,closeCount:payload.monthlyCloses?.length??(payload.monthlyClose?1:0),rows:rows.length,income:rows.filter(r=>r.kind==='income').reduce((s,r)=>s+r.cents,0),expense:rows.filter(r=>r.kind==='expense').reduce((s,r)=>s+r.cents,0),earned:rows.filter(r=>r.kind==='income'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),consumption:rows.filter(r=>r.kind==='expense'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),transferIn:rows.filter(r=>r.kind==='income'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),transferOut:rows.filter(r=>r.kind==='expense'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),subscriptions:payload.demo.subs.length,active:payload.demo.subs.filter(r=>r.active).length,feedback:Object.keys(payload.feedback).length,tasks:payload.task?.status==='completed'?1:0,audit:payload.demo.audit.length,start:dates[0]||'无',end:dates.at(-1)||'无'};
+    return {batches:payload.importBatches?.length||0,savings:payload.savingsPlans?.length||0,imported:rows.filter(row=>row.source).length,plans:payload.recurring?.length||0,budgets:payload.budgets?.length||0,transferPurposes:payload.transferPurposes?.length||0,importReviews:payload.importReviews?.filter(item=>item.state==='pending').length||0,monthlyClose:payload.monthlyCloses?.[0]?.month||payload.monthlyClose?.month||null,closeCount:payload.monthlyCloses?.length??(payload.monthlyClose?1:0),rows:rows.length,income:rows.filter(r=>r.kind==='income').reduce((s,r)=>s+r.cents,0),expense:rows.filter(r=>r.kind==='expense').reduce((s,r)=>s+r.cents,0),earned:rows.filter(r=>r.kind==='income'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),consumption:rows.filter(r=>r.kind==='expense'&&r.category!=='转账').reduce((s,r)=>s+r.cents,0),transferIn:rows.filter(r=>r.kind==='income'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),transferOut:rows.filter(r=>r.kind==='expense'&&r.category==='转账').reduce((s,r)=>s+r.cents,0),subscriptions:payload.demo.subs.length,active:payload.demo.subs.filter(r=>r.active).length,feedback:Object.keys(payload.feedback).length,tasks:payload.task?.status==='completed'?1:0,audit:payload.demo.audit.length,start:dates[0]||'无',end:dates.at(-1)||'无'};
   }
   function compareRecords(current, incoming) {
     const remaining = new Map(current.map(row => [row.id, row]));

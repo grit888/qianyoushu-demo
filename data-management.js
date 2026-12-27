@@ -14,6 +14,7 @@
       ['账单记录', s.rows + ' 笔'], ['收入合计', money(s.earned)],
       ['消费合计', money(s.consumption)], ['转账流入', money(s.transferIn)],
       ['转账流出', money(s.transferOut)], ['订阅', s.active + ' 项有效 / 共 ' + s.subscriptions + ' 项'],
+      ['导入批次',s.batches+' 次'], ['储蓄计划',s.savings+' 份'],
       ['周期计划', s.plans + ' 项'], ['分类预算', s.budgets + ' 项'],
       [purposeLabel, s.transferPurposes + ' 条'], ['导入待核对',s.importReviews+' 条'], ['月结', s.closeCount ? s.closeCount+' 份 · 最近 '+s.monthlyClose : '未保存'], ['异常标注', s.feedback + ' 条'], ['已完成组合任务', s.tasks + ' 个'],
       ['操作记录', s.audit + ' 条'], ['记录日期', s.start + ' 至 ' + s.end]
@@ -28,13 +29,16 @@
     const purposesChanged = hasPurposes && !root.QYSTransferPurpose.sameEntries(current.transferPurposes,incoming.transferPurposes);
     const closeSeries=p=>JSON.stringify([...(p.monthlyCloses||(p.monthlyClose?[p.monthlyClose]:[]))].sort((a,b)=>(a.month+a.scope).localeCompare(b.month+b.scope)));
     const closesChanged=closeSeries(current)!==closeSeries(incoming);
+    const extraChanges=new Set();
+    if(JSON.stringify(current.importBatches||[])!==JSON.stringify(incoming.importBatches||[]))extraChanges.add('导入批次');
+    if(JSON.stringify(current.savingsPlans||[])!==JSON.stringify(incoming.savingsPlans||[]))extraChanges.add('储蓄计划');
     const before = new Map(summaryMetrics(current));
     const body = $('restore-comparison-rows');
     body.replaceChildren();
     let differences = 0;
     for (const [label, after] of summaryMetrics(incoming)) {
       const row = document.createElement('tr');
-      const changed = before.get(label) !== after || (label==='月结'&&closesChanged) || (label === purposeLabel && purposesChanged);
+      const changed = extraChanges.has(label) || before.get(label) !== after || (label==='月结'&&closesChanged) || (label === purposeLabel && purposesChanged);
       if (changed) differences++;
       const heading = document.createElement('th');
       heading.scope = 'row';
@@ -64,7 +68,7 @@
     const counts=backup.summary(snapshot);
     const imported=counts.imported||0;
     $('clear-local-impact').textContent='当前共有 '+counts.rows+' 笔账单，含 '+imported+' 笔导入记录。清空将一并移除 '+
-      counts.budgets+' 项预算、'+counts.closeCount+' 份月结、'+counts.plans+' 项计划、待核对流水、标注和操作记录。';
+      counts.savings+' 份储蓄计划、'+counts.batches+' 次导入批次记录、'+counts.budgets+' 项预算、'+counts.closeCount+' 份月结、'+counts.plans+' 项计划、待核对流水、标注和操作记录。';
     if(undo&&undo.signature!==app.signature()){undo=null;$('import-undo').hidden=true;}
   }
   $('export-state').onclick=()=>{

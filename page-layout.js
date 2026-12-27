@@ -40,6 +40,7 @@
       if (link.dataset.route === route.page) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
+    if (route.page === 'home') root.QYSInsightsUI?.refreshHome();
     if (route.page === 'workspace') {
       root.switchView(route.view);
       const button=document.querySelectorAll('.sidebar .side-btn.active')[0];
@@ -64,6 +65,7 @@
     if (current !== null) (dataLink || focusTarget)?.focus({preventScroll:true});
     if (route.anchor) focusTarget?.scrollIntoView({block:'start', behavior:'instant'});
     else root.scrollTo({top:0, left:0, behavior:'instant'});
+    if (route.view==='review') root.QYSInsightsUI?.focusPlan();
     current = route;
     applying = false;
   }

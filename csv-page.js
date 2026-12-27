@@ -39,7 +39,7 @@
       $('csv-mapping').hidden=false;status('文件已读取，仅在本机处理。请确认来源名称与字段映射，再生成预览。');
     }catch{ $('csv-mapping').hidden=true;status('无法解析文件。请检查编码、分隔符、引号和列数；本机数据未修改。'); }
   }
-  function refresh(){root.QYSImportReviewUI?.refresh();const locked=app.isLocked();$('csv-file').disabled=locked;$('csv-sample').disabled=locked;if(undo&&undo.signature!==app.signature()){undo=null;$('csv-undo').hidden=true;$('review-import').hidden=true;}}
+  function refresh(){root.QYSBatchUI?.refresh();root.QYSImportReviewUI?.refresh();const locked=app.isLocked();$('csv-file').disabled=locked;$('csv-sample').disabled=locked;if(undo&&undo.signature!==app.signature()){undo=null;$('csv-undo').hidden=true;$('review-import').hidden=true;}}
   $('csv-sample').onclick=()=>{fileGeneration++;$('review-import').hidden=true;showPlatform(null);buffer=new TextEncoder().encode(sample);$('csv-file').value='';$('csv-encoding').value='utf-8';$('csv-delimiter').value=',';$('csv-source').value='CSV示例账本';loadMapping();};
   $('csv-file').onchange=async()=>{
     const file=$('csv-file').files?.[0], ticket=++fileGeneration, previousBill=platformBill;
@@ -75,6 +75,9 @@
   function withImport(snapshot,records,queued){
     snapshot.demo.data.push(...records);
     if(queued.length)snapshot.importReviews=[...(snapshot.importReviews||[]),...queued];
+    const batch={id:selection.id,createdAt:selection.createdAt,source:selection.plan.source,
+      records:records.map(row=>row.id),reviews:queued.map(item=>item.id)};
+    snapshot.importBatches=[batch,...(snapshot.importBatches||[])];
     snapshot.demo.audit.unshift({time:selection.time,text:'本机账单导入 '+records.length+' 笔，待核对 '+queued.length+' 笔 · '+selection.plan.source});
     return snapshot;
   }
@@ -120,7 +123,7 @@
       const snapshot=app.capture();
       const plan=await csv.preview({...input,source:$('csv-source').value,existing:snapshot.demo.data,reviews:snapshot.importReviews});
       if(ticket!==generation)return;if(signature!==app.signature()){status('预览期间本机数据变化，请重新生成预览。');return;}
-      selection={plan,signature,free:root.QYSBackup.remainingBytes(snapshot),time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),selected:new Set(plan.rows.filter(r=>r.status!=='duplicate').map(r=>r.record.id))};page=0;
+      selection={plan,signature,id:crypto.randomUUID(),createdAt:new Date().toISOString(),free:root.QYSBackup.remainingBytes(snapshot),time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),selected:new Set(plan.rows.filter(r=>r.status!=='duplicate').map(r=>r.record.id))};page=0;
       const notices = [...plan.errors, ...plan.reviewRows.map(item=>({row:item.row,message:'待核对 · '+item.message}))];
       $('csv-errors').replaceChildren();for(const issue of notices.slice(0,50)){const li=document.createElement('li');li.textContent='第'+issue.row+'行：'+issue.message;$('csv-errors').append(li)}
       $('csv-errors-note').textContent=notices.length>50?'预览显示前 50 项。':'';
@@ -142,15 +145,15 @@
       const month = records.map(r=>r.date.slice(0,7)).sort().at(-1);
       const previous=app.capture(),next=withImport(app.capture(),records,queued);
       app.restore(next,selection.signature);invalidate();undo={payload:previous,signature:app.signature()};$('csv-undo').hidden=false;$('review-import').hidden=!records.length;$('review-import').onclick=()=>root.QYSReviewUI?.selectImport(records[0],month);
-      root.QYSDataUI?.refresh();root.QYSImportReviewUI?.refresh();
+      root.QYSDataUI?.refresh();root.QYSImportReviewUI?.refresh();root.QYSBatchUI?.refresh();
       if (queued.length) $('csv-queue').open=true;
-      status('已入账 '+records.length+' 笔'+(queued.length?'，另有 '+queued.length+' 笔待核对':'')+'。当前页面会话可撤销一次。');
+      status('已入账 '+records.length+' 笔'+(queued.length?'，另有 '+queued.length+' 笔待核对':'')+'。可立即撤销，刷新后也能在“导入历史”中按批次撤回。');
     }catch{status('账单保存失败，原数据未替换。请检查容量、记录上限或其他标签页是否修改数据后再试。');}
   };
   $('csv-undo').onclick=()=>{
     if(!undo)return;
-    if(!app.canImport()||undo.signature!==app.signature()){undo=null;$('csv-undo').hidden=true;$('review-import').hidden=true;status('数据已变化，不能直接撤销覆盖。请使用之前的JSON备份恢复。');return;}
-    try{app.restore(undo.payload,undo.signature);undo=null;$('csv-undo').hidden=true;$('review-import').hidden=true;invalidate();root.QYSDataUI?.refresh();root.QYSImportReviewUI?.refresh();status('已撤销本次导入，恢复导入前的数据。');}catch{status('撤销保存失败，当前数据不变。请检查存储后重试。');}
+    if(!app.canImport()||undo.signature!==app.signature()){undo=null;$('csv-undo').hidden=true;$('review-import').hidden=true;status('数据已变化，不能直接撤销覆盖。请在“导入历史”中按批次撤回。');return;}
+    try{app.restore(undo.payload,undo.signature);undo=null;$('csv-undo').hidden=true;$('review-import').hidden=true;invalidate();root.QYSDataUI?.refresh();root.QYSImportReviewUI?.refresh();root.QYSBatchUI?.refresh();status('已撤销本次导入，恢复导入前的数据。');}catch{status('撤销保存失败，当前数据不变。请检查存储后重试。');}
   };
   root.addEventListener('storage',event=>{if(event.key!==null&&event.key!==root.QYSBackup.KEY)return;invalidate();undo=null;$('csv-undo').hidden=true;$('review-import').hidden=true;status('其他标签页数据已变化，请刷新后重新预览。');});
   root.QYSCSVUI=Object.freeze({refresh});refresh();
